@@ -1,22 +1,173 @@
-let last = performance.now();
-function loop(now){
-  const dt = Math.min(50, now - last); last = now;
-  // реальные боксы из нативки
-  if (window.Android && window.Android.getBoxes) {
-    const f = window.Android.getBoxes();
-    window.__targets = [];
-    for (let i=0;i+6<f.length;i+=7) {
-      window.__targets.push({
-        x: (f[i]+f[i+2])/2 / W,
-        y: f[i+3] / H,
-        w: (f[i+2]-f[i]) / W,
-        h: (f[i+3]-f[i+1]) / H,
-        hp: f[i+4], dist: f[i+5], enemy: f[i+6] > 0.5
-      });
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>SO2 Overlay</title>
+<style>
+  html,body{margin:0;padding:0;height:100%;background:transparent;overflow:hidden;
+            font-family:-apple-system,Roboto,Arial,sans-serif;-webkit-user-select:none;user-select:none;}
+  #esp{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:1;}
+  #menu{position:fixed;left:24px;top:30%;width:72px;height:72px;border-radius:50%;
+        background:rgba(20,20,20,.85);border:3px solid #44dd66;z-index:10;
+        display:flex;align-items:center;justify-content:center;color:#fff;font-size:30px;
+        box-shadow:0 4px 18px rgba(0,0,0,.5);transition:width .18s,height .18s,border-radius .18s;
+        touch-action:none;}
+  #menu.open{width:190px;height:150px;border-radius:16px;align-items:flex-start;
+             justify-content:flex-start;flex-direction:column;padding:12px;box-sizing:border-box;
+             cursor:default;}
+  #menu .icon{pointer-events:none;}
+  #menu.open .icon{display:none;}
+  #panel{display:none;width:100%;}
+  #menu.open #panel{display:block;}
+  .row{display:flex;align-items:center;justify-content:space-between;
+       color:#fff;font-size:15px;margin:7px 0;}
+  .sw{width:44px;height:24px;border-radius:12px;background:#555;position:relative;
+      transition:background .15s;flex:0 0 auto;}
+  .sw.on{background:#44dd66;}
+  .sw::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;
+             border-radius:50%;background:#fff;transition:left .15s;}
+  .sw.on::after{left:23px;}
+  input[type=range]{width:100%;accent-color:#44dd66;}
+</style>
+</head>
+<body>
+<canvas id="esp"></canvas>
+
+<div id="menu" class="closed">
+  <div class="icon">≡</div>
+  <div id="panel">
+    <div class="row">
+      <span class="label">ESP</span>
+      <div class="sw" id="swEsp"></div>
+    </div>
+    <div class="row">
+      <span class="label">AIM</span>
+      <div class="sw" id="swAim"></div>
+    </div>
+    <div class="row" style="display:block">
+      <span class="label">AIM speed</span>
+      <input type="range" id="rngSpeed" min="10" max="90" value="35">
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  const menu = document.getElementById('menu');
+  const swEsp = document.getElementById('swEsp');
+  const swAim = document.getElementById('swAim');
+  const rngSpeed = document.getElementById('rngSpeed');
+  const canvas = document.getElementById('esp');
+  const ctx = canvas.getContext('2d');
+
+  const cfg = { esp:false, aim:false, speed:0.35 };
+
+  menu.addEventListener('pointerdown', function(e){
+    if (!menu.classList.contains('open')) {
+      e.preventDefault();
+      menu.classList.remove('closed');
+      menu.classList.add('open');
+    }
+  }, {passive:false});
+
+  function bindToggle(el, key){
+    el.addEventListener('pointerdown', function(e){
+      e.stopPropagation();
+      cfg[key] = !cfg[key];
+      el.classList.toggle('on', cfg[key]);
+      pushNative(key, cfg[key] ? 1 : 0);
+    });
+  }
+  bindToggle(swEsp, 'esp');
+  bindToggle(swAim, 'aim');
+
+  rngSpeed.addEventListener('input', function(){
+    cfg.speed = (+rngSpeed.value) / 100;
+    pushNative('speed', cfg.speed);
+  });
+
+  function pushNative(k, v){
+    try {
+      if (window.Android && window.Android.setConfig) {
+        window.Android.setConfig(k, v);
+      }
+    } catch(e){}
+  }
+
+  let W = 0, H = 0, DPR = 1;
+  function resize(){
+    DPR = window.devicePixelRatio || 1;
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = W * DPR; canvas.height = H * DPR;
+    canvas.style.width = W+'px'; canvas.style.height = H+'px';
+    ctx.setTransform(DPR,0,0,DPR,0,0);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function drawEsp(){
+    ctx.clearRect(0,0,W,H);
+    if (!cfg.esp) return;
+    const targets = Array.isArray(window.__targets) ? window.__targets : [];
+    for (const t of targets){
+      if (t.hp <= 0) continue;
+      const bw = t.w * W, bh = t.h * H;
+      const cx = t.x * W, cy = t.y * H;
+      const x1 = cx - bw/2, x2 = cx + bw/2;
+      const y1 = cy - bh,   y2 = cy;
+
+      ctx.strokeStyle = t.enemy ? '#ff3b3b' : '#44dd66';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x1, y1, bw, bh);
+
+      const barW = 4;
+      ctx.fillStyle = 'rgba(0,0,0,.6)';
+      ctx.fillRect(x1 - barW - 3, y1, barW, bh);
+      ctx.fillStyle = t.enemy ? '#ff3b3b' : '#44dd66';
+      const hpFrac = Math.max(0, Math.min(1, t.hp/100));
+      ctx.fillRect(x1 - barW - 3, y2 - bh*hpFrac, barW, bh*hpFrac);
+
+      ctx.fillStyle = '#fff';
+      ctx.font = '12px Roboto, Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(t.dist + 'm', cx, y1 - 5);
     }
   }
-  drawEsp();
-  stepAim(dt);
+
+  let last = performance.now();
+  function loop(now){
+    const dt = Math.min(50, now - last); last = now;
+    if (window.Android && window.Android.getBoxes) {
+      const f = window.Android.getBoxes();
+      window.__targets = [];
+      for (let i=0;i+6<f.length;i+=7) {
+        window.__targets.push({
+          x: (f[i]+f[i+2])/2 / W,
+          y: f[i+3] / H,
+          w: (f[i+2]-f[i]) / W,
+          h: (f[i+3]-f[i+1]) / H,
+          hp: f[i+4],
+          dist: f[i+5],
+          enemy: f[i+6] > 0.5
+        });
+      }
+    }
+    drawEsp();
+    requestAnimationFrame(loop);
+  }
   requestAnimationFrame(loop);
-}
-requestAnimationFrame(loop);
+
+  window.__setState = function(s){
+    if (typeof s.esp === 'boolean'){ cfg.esp = s.esp; swEsp.classList.toggle('on', s.esp); }
+    if (typeof s.aim === 'boolean'){ cfg.aim = s.aim; swAim.classList.toggle('on', s.aim); }
+    if (typeof s.speed === 'number'){
+      cfg.speed = s.speed; rngSpeed.value = Math.round(s.speed*100);
+    }
+  };
+})();
+</script>
+</body>
+</html>
