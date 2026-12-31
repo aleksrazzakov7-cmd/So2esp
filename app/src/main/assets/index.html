@@ -1,0 +1,22 @@
+let last = performance.now();
+function loop(now){
+  const dt = Math.min(50, now - last); last = now;
+  // реальные боксы из нативки
+  if (window.Android && window.Android.getBoxes) {
+    const f = window.Android.getBoxes();
+    window.__targets = [];
+    for (let i=0;i+6<f.length;i+=7) {
+      window.__targets.push({
+        x: (f[i]+f[i+2])/2 / W,
+        y: f[i+3] / H,
+        w: (f[i+2]-f[i]) / W,
+        h: (f[i+3]-f[i+1]) / H,
+        hp: f[i+4], dist: f[i+5], enemy: f[i+6] > 0.5
+      });
+    }
+  }
+  drawEsp();
+  stepAim(dt);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
